@@ -7,13 +7,17 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
+import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -136,8 +140,9 @@ fun LoginScreen(
                 HorizontalDivider(thickness = 1.dp, color = colors.line)
             }
         }
-        // 불러오는 동안 WebView가 자기 칸 밖(위쪽 제목)까지 흰색으로 칠해서, 칸 안으로 자르고
-        // 사이트가 그려지기 전에는 숨겨 둔다 (숨겨도 페이지는 계속 불러온다)
+        // 불러오는 동안 WebView가 자기 칸 밖(위쪽 제목)까지 흰색으로 칠해서, 칸 안으로 자른다
+        // 사이트가 그려지기 전에는 WebView를 숨기지 않고 위에 로딩 안내를 덮어 가린다.
+        // (INVISIBLE로 시작했다가 VISIBLE로 바꾸면 갤럭시(One UI)에서 터치·입력 포커스가 WebView로 가지 않는 문제가 있다)
         Box(Modifier.fillMaxSize().clipToBounds()) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
@@ -145,8 +150,29 @@ fun LoginScreen(
                     WebView(context).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true // 사이트가 localStorage에 로그인 표시를 저장한다
+                        // 모바일 사이트의 화면 폭을 그대로 쓰고, 페이지에 적힌 viewport를 따른다
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(false) // 새 창 요청은 같은 WebView에서 연다
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+                        // 로그인 실패 안내 같은 JS alert/confirm이 아무 표시 없이 멈추지 않게 기본 처리를 쓴다
+                        webChromeClient = WebChromeClient()
+
+                        // Compose 안의 WebView가 터치와 입력 포커스를 직접 받도록
+                        isFocusable = true
+                        isFocusableInTouchMode = true
+                        isClickable = true
+                        setOnTouchListener { view, event ->
+                            if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_UP) {
+                                if (!view.hasFocus()) view.requestFocus()
+                                // 위아래 스크롤 컨테이너가 터치를 가로채지 않게 한다 (입력 칸 누름이 취소되는 것 방지)
+                                view.parent?.requestDisallowInterceptTouchEvent(true)
+                            }
+                            false // 이벤트는 그대로 WebView가 처리한다 (입력 칸 포커스·버튼 누름)
+                        }
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
@@ -175,17 +201,28 @@ fun LoginScreen(
                                 checkIfLoggedIn(url)
                             }
                         }
+                        // 터치를 받으려면 화면에 보이는 상태여야 한다. 숨기지 않고 늘 보이게 두고 위에 안내를 덮는다
+                        visibility = View.VISIBLE
                         Log.d(TAG, "load start +${SystemClock.elapsedRealtime() - openedAt}ms")
                         loadUrl(LOGIN_URL)
                         webView = this
                     }
                 },
-                update = { it.visibility = if (siteVisible) View.VISIBLE else View.INVISIBLE },
+                // 사이트가 그려지면 WebView가 포커스를 갖게 해서, 입력 칸을 누를 때 키보드가 바로 올라오게 한다
+                update = { view ->
+                    view.visibility = View.VISIBLE
+                    if (siteVisible && !view.hasFocus()) view.requestFocus()
+                },
                 onRelease = { it.destroy() },
             )
             if (!siteVisible) {
                 Column(
-                    Modifier.fillMaxSize().background(colors.bg),
+                    Modifier.fillMaxSize().background(colors.bg)
+                        // 불러오는 동안의 터치가 아래 WebView로 내려가지 않게 막는다
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {},
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
