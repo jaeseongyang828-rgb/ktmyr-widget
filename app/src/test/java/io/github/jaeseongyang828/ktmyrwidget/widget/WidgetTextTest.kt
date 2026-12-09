@@ -37,6 +37,19 @@ class WidgetTextTest {
     }
 
     @Test
+    fun `좁은 위젯에는 번호 뒷자리만 쓴다`() {
+        // 2×1에는 "*933"처럼 끝 네 글자만 (v1.3.2)
+        assertEquals("*933", WidgetText.phoneTail("010-23**-*933"))
+        assertEquals("34**", WidgetText.phoneTail("010-12**-34**"))
+        assertEquals("010", WidgetText.phoneTail(" 010 "))
+        assertEquals("5678", WidgetText.phoneTail("01012345678"))
+        // 번호가 없거나 뒷자리에 숫자가 없으면 보여 주지 않는다
+        assertEquals(null, WidgetText.phoneTail(null))
+        assertEquals(null, WidgetText.phoneTail("   "))
+        assertEquals(null, WidgetText.phoneTail("010-****"))
+    }
+
+    @Test
     fun `실측 칸 크기에 맞는 모양을 고른다`() {
         assertEquals(WidgetLayout.TINY, WidgetLayout.of(DpSize(113.dp, 101.dp))) // Fold8 커버 1×1
         assertEquals(WidgetLayout.COMPACT, WidgetLayout.of(DpSize(226.dp, 101.dp))) // Fold8 커버 2×1

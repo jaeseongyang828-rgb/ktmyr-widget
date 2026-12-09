@@ -72,7 +72,8 @@ internal fun WideButton(
             Text(
                 label, fontSize = 16.sp, lineHeight = 22.sp, fontWeight = FontWeight.Bold,
                 color = when {
-                    primary -> Color.White
+                    // 고른 색이 밝으면(노랑 등) 검정 글자로 바뀐다 (v1.4.1)
+                    primary -> colors.onButton
                     enabled -> colors.accent
                     else -> colors.accent.copy(alpha = 0.45f)
                 },

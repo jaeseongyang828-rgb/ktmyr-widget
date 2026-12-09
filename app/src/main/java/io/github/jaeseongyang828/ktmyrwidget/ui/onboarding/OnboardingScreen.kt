@@ -78,6 +78,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import io.github.jaeseongyang828.ktmyrwidget.R
 import io.github.jaeseongyang828.ktmyrwidget.data.RefreshInterval
 import io.github.jaeseongyang828.ktmyrwidget.data.ThemeColor
+import io.github.jaeseongyang828.ktmyrwidget.data.colorNameOf
 import io.github.jaeseongyang828.ktmyrwidget.ui.batteryExemptionIntent
 import io.github.jaeseongyang828.ktmyrwidget.ui.canPostNotifications
 import io.github.jaeseongyang828.ktmyrwidget.ui.isIgnoringBatteryOptimizations
@@ -129,8 +130,9 @@ internal enum class WidgetChoice(
  */
 @Composable
 fun OnboardingScreen(
-    themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    /** 지금 화면의 강조색(ARGB). 첫 실행 안내의 '색' 단계에서 바로 바뀐다 */
+    accentArgb: Int,
+    onAccentChange: (Int) -> Unit,
     refreshInterval: RefreshInterval,
     onFinished: () -> Unit,
     modifier: Modifier = Modifier,
@@ -154,8 +156,8 @@ fun OnboardingScreen(
         OnboardingStep.WIDGET -> WidgetStep(
             position = position(),
             onBack = back,
-            themeColor = themeColor,
-            onThemeColorChange = onThemeColorChange,
+            accentArgb = accentArgb,
+            onAccentChange = onAccentChange,
             onRequested = { requestedWidget = it.name; next() },
             onSkip = next,
             modifier = modifier,
@@ -369,8 +371,8 @@ private fun PreviewOkButton(label: String, t: Float) {
 private fun WidgetStep(
     position: StepPosition,
     onBack: (() -> Unit)?,
-    themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    accentArgb: Int,
+    onAccentChange: (Int) -> Unit,
     onRequested: (WidgetChoice) -> Unit,
     onSkip: () -> Unit,
     modifier: Modifier,
@@ -403,9 +405,10 @@ private fun WidgetStep(
         }
         Row(Modifier.fillMaxWidth().padding(top = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("색", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = colors.text, modifier = Modifier.padding(end = 10.dp))
-            ThemeColorPicker(themeColor, onThemeColorChange, Modifier.weight(1f))
-            Text(themeColor.label, fontSize = 13.sp, color = colors.sub)
+            Text(colorNameOf(accentArgb), fontSize = 13.sp, color = colors.sub)
+            Spacer(Modifier.weight(1f))
         }
+        ThemeColorPicker(accentArgb, onAccentChange, Modifier.fillMaxWidth().padding(top = 2.dp))
     }
 }
 

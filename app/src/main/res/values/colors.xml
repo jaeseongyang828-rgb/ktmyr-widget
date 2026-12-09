@@ -2,4 +2,6 @@
 <resources>
     <!-- 앱 화면 바탕과 같은 색 (Color.kt의 LightAppColors.bg). 다크 모드 값은 values-night -->
     <color name="app_background">#FFFFFFFF</color>
+    <!-- 로그인 화면(웹 페이지)의 바탕. 사이트 로그인 페이지가 흰색이라 다크 모드에서도 흰색으로 둔다 -->
+    <color name="login_background">#FFFFFFFF</color>
 </resources>

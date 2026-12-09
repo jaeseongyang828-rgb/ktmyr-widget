@@ -91,8 +91,12 @@ import io.github.jaeseongyang828.ktmyrwidget.R
 import io.github.jaeseongyang828.ktmyrwidget.data.RefreshInterval
 import io.github.jaeseongyang828.ktmyrwidget.data.ThemeColor
 import io.github.jaeseongyang828.ktmyrwidget.data.UsageLine
+import io.github.jaeseongyang828.ktmyrwidget.data.colorNameOf
+import io.github.jaeseongyang828.ktmyrwidget.data.lineKey
 import io.github.jaeseongyang828.ktmyrwidget.ui.main.LineOption
+import io.github.jaeseongyang828.ktmyrwidget.ui.main.LineReorderHint
 import io.github.jaeseongyang828.ktmyrwidget.ui.main.MaxContentWidth
+import io.github.jaeseongyang828.ktmyrwidget.ui.main.ReorderableLineList
 import io.github.jaeseongyang828.ktmyrwidget.ui.theme.KtmyrTheme
 import io.github.jaeseongyang828.ktmyrwidget.ui.theme.ThemeColorPicker
 import io.github.jaeseongyang828.ktmyrwidget.update.CheckState
@@ -111,8 +115,9 @@ import io.github.jaeseongyang828.ktmyrwidget.update.UpdateUiState
 fun SettingsScreen(
     refreshInterval: RefreshInterval,
     onRefreshIntervalChange: (RefreshInterval) -> Unit,
-    themeColor: ThemeColor,
-    onThemeColorChange: (ThemeColor) -> Unit,
+    /** 지금 화면에서 쓰는 강조색(ARGB). 직접 고른 색이 없으면 예전 12색의 테마 색 */
+    accentArgb: Int,
+    onAccentChange: (Int) -> Unit,
     batteryOn: Boolean,
     onFixBattery: () -> Unit,
     notificationsOn: Boolean,
@@ -127,6 +132,8 @@ fun SettingsScreen(
     /** 마지막 조회에서 보고 있던 회선의 seq */
     selectedSeq: String? = null,
     onSelectLine: (String) -> Unit = {},
+    /** 회선 목록을 끌어 바꾼 순서를 저장한다 (v1.4.3) */
+    onReorderLines: (List<String>) -> Unit = {},
     /** 새 버전 알림을 눌러 들어왔으면 업데이트 창을 바로 띄운다 */
     openSheetOnStart: Boolean = false,
 ) {
@@ -178,14 +185,13 @@ fun SettingsScreen(
                 if (lines.size > 1) {
                     val checked = lines.firstOrNull { it.seq == selectedSeq }?.seq ?: lines.firstOrNull()?.seq
                     SectionTitle("회선", modifier = Modifier.padding(top = 24.dp))
-                    Column(
-                        Modifier.padding(top = 4.dp).fillMaxWidth().selectableGroup(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        lines.forEach { line ->
-                            LineOption(line = line, selected = line.seq == checked, onClick = { onSelectLine(line.seq) })
-                        }
-                    }
+                    LineSettingsSection(
+                        lines = lines,
+                        checkedSeq = checked,
+                        onSelectLine = onSelectLine,
+                        onReorderLines = onReorderLines,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
 
                 SectionTitle(
@@ -199,10 +205,7 @@ fun SettingsScreen(
                 StatusRow(R.drawable.ic_bell, "로그인 만료 알림", notificationsOn, onFixNotifications)
 
                 SectionTitle("꾸미기", modifier = Modifier.padding(top = 20.dp))
-                ActionRow(R.drawable.ic_palette, "테마 색") {
-                    // 동그라미(24dp)는 누르는 영역(44dp) 가운데 있어서, 마지막 동그라미가 오른쪽 줄에 맞도록 민다
-                    ThemeColorPicker(themeColor, onThemeColorChange, Modifier.offset(x = 10.dp))
-                }
+                ColorSetting(accentArgb, onAccentChange)
 
                 SectionTitle("도움", modifier = Modifier.padding(top = 20.dp))
                 LinkRow(
@@ -257,6 +260,38 @@ fun SettingsScreen(
                 TextButton(onClick = { confirmLogout = false }) { Text("취소", color = colors.sub) }
             },
         )
+    }
+}
+
+/**
+ * 설정 화면의 '회선' 분음 (v1.4.3). 홈 화면·위젯 설정과 같은 목록을 보여 주고, 줄 오른쪽 손잡이(≡)를
+ * 위아래로 끌면 회선 순서를 바꾼다. 드래그 로직은 [ReorderableLineList]에 있다.
+ * 바꿈 순서는 드래그가 끝날 때 [onReorderLines]로 넘겨 저장하고, 세 화면이 같은 순서를 따른다.
+ */
+@Composable
+internal fun LineSettingsSection(
+    lines: List<UsageLine>,
+    checkedSeq: String?,
+    onSelectLine: (String) -> Unit,
+    onReorderLines: (List<String>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth()) {
+        if (lines.size > 1) LineReorderHint(Modifier.padding(start = 4.dp, bottom = 2.dp))
+        ReorderableLineList(
+            items = lines,
+            keyOf = ::lineKey,
+            onReorder = onReorderLines,
+            modifier = Modifier.selectableGroup(),
+        ) { line, rowModifier, handle ->
+            LineOption(
+                line = line,
+                selected = line.seq == checkedSeq,
+                onClick = { onSelectLine(line.seq) },
+                modifier = rowModifier,
+                trailing = handle,
+            )
+        }
     }
 }
 
@@ -390,7 +425,7 @@ private fun PillButton(label: String, filled: Boolean, onClick: () -> Unit, busy
         Box(Modifier.heightIn(min = 36.dp).padding(horizontal = if (filled) 16.dp else 14.dp), contentAlignment = Alignment.Center) {
             Text(
                 label, fontSize = 14.sp, lineHeight = 20.sp, fontWeight = FontWeight.Bold,
-                color = if (filled) Color.White else colors.accent,
+                color = if (filled) colors.onButton else colors.accent,
                 modifier = Modifier.alpha(if (busy) 0f else 1f),
             )
             if (busy) CircularProgressIndicator(Modifier.size(18.dp), color = colors.accent, strokeWidth = 2.5.dp)
@@ -426,6 +461,32 @@ internal fun SectionTitle(title: String, modifier: Modifier = Modifier, badge: S
  * 큰 글자 등으로 한 줄에 다 안 들어가면 오른쪽 것이 이름 아래로 내려간다.
  */
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * 꾸미기 → 테마 색 (v1.4.1). 아이콘·이름 줄 아래에 빠른 선택 9개와 무지개 슬라이더를 펼친다.
+ * 색은 고르는 즉시 저장돼서 앱 전체와 위젯이 함께 바뀐다.
+ */
+@Composable
+private fun ColorSetting(argb: Int, onChange: (Int) -> Unit) {
+    val colors = KtmyrTheme.colors
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(colors.segment),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(R.drawable.ic_palette), contentDescription = null, tint = colors.sub, modifier = Modifier.size(17.dp))
+        }
+        Text(
+            "테마 색", fontSize = 15.sp, lineHeight = 20.sp, color = colors.text,
+            modifier = Modifier.padding(start = 12.dp).weight(1f),
+        )
+        Text(colorNameOf(argb), fontSize = 13.sp, lineHeight = 18.sp, color = colors.sub)
+    }
+    ThemeColorPicker(argb, onChange, Modifier.padding(start = 2.dp, top = 4.dp))
+}
+
 @Composable
 private fun ActionRow(
     icon: Int,

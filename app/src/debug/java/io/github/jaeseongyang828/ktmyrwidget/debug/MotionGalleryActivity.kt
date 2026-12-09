@@ -128,7 +128,7 @@ private enum class Flow { WELCOME, STEPS }
  */
 @Composable
 private fun StartFlow(flow: Flow, dark: Boolean, reduce: Boolean, onFlow: (Flow?) -> Unit) {
-    var themeColor by remember { mutableStateOf(ThemeColor.DEFAULT) }
+    var accentArgb by remember { mutableIntStateOf(ThemeColor.DEFAULT.day.toInt()) }
     val modifier = Modifier.fillMaxSize().background(KtmyrTheme.colors.bg).windowInsetsPadding(WindowInsets.safeDrawing)
     when (flow) {
         Flow.WELCOME -> {
@@ -139,11 +139,11 @@ private fun StartFlow(flow: Flow, dark: Boolean, reduce: Boolean, onFlow: (Flow?
             // 첫 단계에서 뒤로 가면 환영 화면으로 (안의 단계에서는 OnboardingScreen이 이전 단계로 돌린다)
             BackHandler { onFlow(Flow.WELCOME) }
             // 위젯 단계에서 고른 색이 바로 입혀지게 테마를 한 번 더 감싼다 (움직임 줄이기는 미리보기 스위치 그대로)
-            KtmyrWidgetTheme(themeColor = themeColor, darkTheme = dark) {
+            KtmyrWidgetTheme(themeColor = ThemeColor.DEFAULT, customColorArgb = accentArgb, darkTheme = dark) {
                 CompositionLocalProvider(LocalReduceMotion provides reduce) {
                     OnboardingScreen(
-                        themeColor = themeColor,
-                        onThemeColorChange = { themeColor = it },
+                        accentArgb = accentArgb,
+                        onAccentChange = { accentArgb = it },
                         refreshInterval = RefreshInterval.DEFAULT,
                         onFinished = { onFlow(null) },
                         modifier = Modifier.fillMaxSize().background(KtmyrTheme.colors.bg).windowInsetsPadding(WindowInsets.safeDrawing),

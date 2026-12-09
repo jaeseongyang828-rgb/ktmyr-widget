@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.jaeseongyang828.ktmyrwidget.R
 import io.github.jaeseongyang828.ktmyrwidget.data.UsageLine
+import io.github.jaeseongyang828.ktmyrwidget.data.lineKey
 import io.github.jaeseongyang828.ktmyrwidget.ui.theme.KtmyrTheme
 
 /**
@@ -61,6 +62,8 @@ internal fun lineSubtitle(line: UsageLine): String {
 /**
  * 회선 하나를 고르는 줄. 누르면 그 회선으로 바꾼다.
  * 고른 회선은 테마 색 바탕과 체크 표시로 알리고, 화면 읽기에는 "선택됨"으로 읽힌다.
+ *
+ * @param trailing 오른쪽 끝에 덧붙일 것 (회선 순서를 바꾸는 손잡이, v1.4.2)
  */
 @Composable
 internal fun LineOption(
@@ -68,6 +71,7 @@ internal fun LineOption(
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = KtmyrTheme.colors
     val subtitle = lineSubtitle(line)
@@ -102,12 +106,16 @@ internal fun LineOption(
                 modifier = Modifier.size(20.dp),
             )
         }
+        trailing?.invoke()
     }
 }
 
 /**
  * 홈 화면에서 회선을 고르는 시트. 회선이 2개 이상일 때만 연다.
  * 고르면 바로 닫히고 그 회선의 사용량을 새로 가져온다.
+ *
+ * v1.4.2: 줄 오른쪽의 손잡이(≡)를 위아래로 끌어 회선 순서를 바꿀 수 있다. 바꾼 순서는 드래그가 끝날 때
+ * [onReorder]로 넘겨 저장하고(회선 키 목록), 앱 화면·위젯 설정의 회선 목록이 모두 그 순서를 따른다.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +123,7 @@ internal fun LinePickerSheet(
     lines: List<UsageLine>,
     selectedSeq: String?,
     onPick: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = KtmyrTheme.colors
@@ -126,30 +135,80 @@ internal fun LinePickerSheet(
         contentColor = colors.text,
         dragHandle = { BottomSheetDefaults.DragHandle(color = colors.line) },
     ) {
-        Box(Modifier.fillMaxWidth().navigationBarsPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
-                Text(
-                    "회선 선택", fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold, color = colors.text,
-                    modifier = Modifier.semantics { contentDescription = "회선 선택" },
-                )
-                Text(
-                    "사용량을 볼 회선을 골라 주세요", fontSize = 13.sp, lineHeight = 18.sp, color = colors.sub,
-                    modifier = Modifier.padding(top = 4.dp),
-                )
-                Column(
-                    Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).selectableGroup(),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    lines.forEach { line ->
-                        LineOption(
-                            line = line,
-                            selected = line.seq == checked,
-                            onClick = { onPick(line.seq) },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+        LinePickerContent(
+            lines = lines,
+            checkedSeq = checked,
+            onPick = onPick,
+            onReorder = onReorder,
+            modifier = Modifier.navigationBarsPadding(),
+        )
+    }
+}
+
+/**
+ * 회선 고르기 시트의 내용. 시트(BottomSheet) 없이도 그릴 수 있게 떼어 두어, 화면 그림 테스트로
+ * 손잡이 배치를 확인한다.
+ */
+@Composable
+internal fun LinePickerContent(
+    lines: List<UsageLine>,
+    checkedSeq: String?,
+    onPick: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = KtmyrTheme.colors
+    Box(modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp)) {
+            Text(
+                "회선 선택", fontSize = 18.sp, lineHeight = 24.sp, fontWeight = FontWeight.ExtraBold, color = colors.text,
+                modifier = Modifier.semantics { contentDescription = "회선 선택" },
+            )
+            Text(
+                "사용량을 볼 회선을 골라 주세요", fontSize = 13.sp, lineHeight = 18.sp, color = colors.sub,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            if (lines.size > 1) {
+                LineReorderHint(Modifier.padding(top = 2.dp))
             }
+            Column(
+                Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(max = 420.dp).verticalScroll(rememberScrollState()).selectableGroup(),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                PickerLineList(
+                    lines = lines,
+                    checkedSeq = checkedSeq,
+                    onPick = onPick,
+                    onReorder = onReorder,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
         }
+    }
+}
+
+/**
+ * 회선 고르기 시트의 회선 목록 (v1.4.2). 드래그·자리 바꾸기 로직은 세 화면이 함께 쓰는
+ * [ReorderableLineList]에 있고(그 파일), 여기서는 고르는 줄([LineOption])에 손잡이를 붙인다.
+ */
+@Composable
+private fun PickerLineList(
+    lines: List<UsageLine>,
+    checkedSeq: String?,
+    onPick: (String) -> Unit,
+    onReorder: (List<String>) -> Unit,
+) {
+    ReorderableLineList(
+        items = lines,
+        keyOf = ::lineKey,
+        onReorder = onReorder,
+    ) { line, rowModifier, handle ->
+        LineOption(
+            line = line,
+            selected = line.seq == checkedSeq,
+            onClick = { onPick(line.seq) },
+            modifier = rowModifier,
+            trailing = handle,
+        )
     }
 }

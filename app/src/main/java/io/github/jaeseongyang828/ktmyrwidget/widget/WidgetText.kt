@@ -69,4 +69,18 @@ internal object WidgetText {
         val space = text.lastIndexOf(' ')
         return if (space < 0) text to "" else text.substring(0, space) to text.substring(space + 1)
     }
+
+    /**
+     * 2×1처럼 좁은 곳에 쓸 마스킹 번호 뒷자리 (v1.3.2). 예: "010-23**-*933" → "*933".
+     * 번호가 없거나 뒤 네 글자에 숫자가 없으면 null (보여 줄 의미가 없다).
+     */
+    fun phoneTail(phoneMasked: String?): String? {
+        val phone = phoneMasked?.filterNot { it.isWhitespace() }?.takeIf { it.isNotEmpty() } ?: return null
+        if (phone.length <= TAIL_LENGTH) return phone.takeIf { p -> p.any { it.isDigit() } }
+        return phone
+            .takeLast(TAIL_LENGTH)
+            .takeIf { tail -> tail.any { it.isDigit() } }
+    }
+
+    private const val TAIL_LENGTH = 4
 }

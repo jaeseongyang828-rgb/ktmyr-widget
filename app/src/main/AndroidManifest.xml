@@ -35,9 +35,12 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.KtmyrWidget">
+        <!-- 앱 본 화면. 위젯을 누를 때마다 그 위젯의 회선으로 바로 바뀌어야 하므로 singleTop:
+             앱이 이미 떠 있으면 새 화면을 만들지 않고 onNewIntent로 회선을 건네받는다 (v1.2.2) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:theme="@style/Theme.KtmyrWidget"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -46,6 +49,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 로그인: Compose가 아니라 순수 안드로이드 화면(WebView)이라, 회전해도 WebView와 입력을 잃지 않게
+             configChanges로 화면을 다시 만들지 않는다 -->
+        <activity
+            android:name=".ui.login.LoginActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode"
+            android:theme="@style/Theme.KtmyrWidget.Login"
+            android:windowSoftInputMode="adjustResize" />
 
         <!-- 업데이트: 설치 결과(앱 안에서만 쓴다)와 새 버전이 처음 깨어났을 때(시스템이 보낸다) -->
         <receiver
@@ -58,6 +70,24 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <!-- 로그인 유지용 안전망 알람을 받는 수신기 (v1.4.0). 앱 안에서만 쓰므로 외부에 공개하지 않는다. -->
+        <receiver
+            android:name=".work.KeepAliveReceiver"
+            android:exported="false" />
+
+        <!-- 위젯 회선 선택 (v1.2.0). 위젯을 처음 놓을 때와, 위젯 왼쪽 위 통신사 이름을 눌렀을 때 열린다.
+             메타데이터의 android:configure가 이 화면을 가리키고, 시스템(런처)이 직접 띄우므로 exported=true -->
+        <activity
+            android:name=".widget.WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:label="@string/widget_config_label"
+            android:theme="@style/Theme.KtmyrWidget">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
 
         <!-- 홈 화면 위젯. 수신기 하나가 위젯 목록의 항목 하나가 된다.
              exported=true: 런처(다른 앱)가 이 수신기로 위젯 이벤트를 보내야 해서 -->

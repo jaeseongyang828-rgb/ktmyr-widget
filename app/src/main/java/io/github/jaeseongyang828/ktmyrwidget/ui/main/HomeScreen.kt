@@ -6,6 +6,7 @@ import androidx.compose.animation.core.tween
 import io.github.jaeseongyang828.ktmyrwidget.ui.LocalReduceMotion
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -99,11 +100,11 @@ import java.time.ZoneId
 internal val MaxContentWidth = 520.dp
 
 /**
- * 위쪽 색 영역 위의 흰 글자. 보조 글자도 네 가지 테마 색 모두에서 대비 4.5:1 이상이 되게
- * 92%까지만 흐리게 한다 (주황이 가장 낮아 4.6).
+ * 위쪽 색 영역 위의 글자. v1.4.1부터는 고른 색의 밝기에 따라 흰색·검정을 자동으로 고른다
+ * (노랑처럼 밝은 색 위의 흰 글자가 안 보이는 것을 막는다). 보조 글자는 92%까지만 흐리게 한다.
  */
-private val OnAccent = Color.White
-private val OnAccentSub = Color.White.copy(alpha = 0.92f)
+private val OnAccent: Color @Composable @ReadOnlyComposable get() = KtmyrTheme.colors.onButton
+private val OnAccentSub: Color @Composable @ReadOnlyComposable get() = KtmyrTheme.colors.onButton.copy(alpha = 0.92f)
 
 /**
  * 앱을 열면 보이는 화면 (시안 "앱 화면"의 홈).
@@ -119,6 +120,8 @@ fun HomeScreen(
     onAddWidget: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectLine: (String) -> Unit = {},
+    /** 회선 목록을 끌어 바꾼 순서를 저장한다 (v1.4.2) */
+    onReorderLines: (List<String>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = KtmyrTheme.colors
@@ -173,10 +176,11 @@ fun HomeScreen(
                         )
                         QuotaCard("문자", R.drawable.ic_message, snapshot.sms, { "$it" }, "건", Modifier.weight(1f))
                     }
-                    // 영상통화(부가통화)는 음성에 더하지 않고 따로 한 칸 더 (요금제에 있을 때만)
+                    // 영상통화·부가통화는 음성에 더하지 않고 따로 한 줄 더 (요금제에 있을 때만).
+                    // 음성이 무제한이어도 부가통화는 300분처럼 한도가 있어서, 가로로 넓게 남은 양과 전체량을 함께 보여 준다
                     if (snapshot.video != null) {
-                        QuotaCard(
-                            "영상", R.drawable.ic_video, snapshot.video, HomeText::voiceMinutes, "분",
+                        SupplementaryVoiceCard(
+                            "부가통화", R.drawable.ic_phone, snapshot.video, HomeText::voiceMinutes, "분",
                             Modifier.fillMaxWidth().padding(top = 8.dp),
                         )
                     }
@@ -199,12 +203,13 @@ fun HomeScreen(
                 pickingLine = false
                 onSelectLine(seq)
             },
+            onReorder = onReorderLines,
             onDismiss = { pickingLine = false },
         )
     }
 }
 
-/** 1분 제한이 끝나는 순간 아이콘이 다시 켜지도록, 그때 한 번 시각을 새로 읽는다. */
+/** 3초 제한이 끝나는 순간 아이콘이 다시 켜지도록, 그때 한 번 시각을 새로 읽는다. */
 @Composable
 private fun cooldownClock(lastRequestedAt: Long?): Instant {
     val now by produceState(Instant.now(), lastRequestedAt) {
@@ -271,7 +276,7 @@ private fun Hero(
         ) {
             Row(Modifier.fillMaxWidth().height(48.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.app_name), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = OnAccent, modifier = Modifier.weight(1f))
-                // 갱신 중이면 도는 표시, 1분 제한 중이면 흐린 아이콘(누를 수 없음)
+                // 갱신 중이면 도는 표시, 3초 제한 중이면 흐린 아이콘(누를 수 없음)
                 IconButton(onClick = onRefresh, enabled = status.canRefresh) {
                     if (status.refreshing) {
                         CircularProgressIndicator(
@@ -312,6 +317,9 @@ private fun Hero(
 @Composable
 internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
     val ratio = data?.remainingRatio ?: 0f
+    // 고른 색에 따라 흰/검정 글자를 고른다 (v1.4.1). Canvas·remember 안에서는 이 값을 쓴다
+    val onAccent = OnAccent
+    val onAccentSub = OnAccentSub
     val totalText = data?.let { UsageFormat.dataTotal(it)?.replace(".0 ", " ") }
     val (number, unit) = when {
         data == null -> "-" to ""
@@ -321,12 +329,13 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
         data.remaining <= 0 -> "0" to splitUnit(totalText.orEmpty()).second
         else -> splitUnit(UsageFormat.dataKb(data.remaining))
     }
-    // 남은 양과 함께 쓴 양도 보여 준다. 무제한이면 셀 값이 없어서 뺀다
-    val usedText = data?.let { UsageFormat.dataUsed(it) }
+    // 남은 양과 함께 쓴 양도 보여 준다. 무제한인데 사이트가 쓴 양을 안 줬으면 숫자를 지어내지 않고 뺀다.
+    // 큰 숫자와 같은 자리(소수 한 자리)로 써서 "359 MB"처럼 읽기 쉽게 한다
+    val usedText = data?.let { if (it.unlimited && !it.usedKnown) null else UsageFormat.dataKb(it.used) }
     // 화면 읽기(TalkBack)는 계기판 전체를 한 문장으로 읽는다 (움직이는 동안에도 최종 값으로)
     val spoken = when {
         data == null -> "남은 데이터 정보 없음"
-        data.unlimited -> "남은 데이터 무제한"
+        data.unlimited -> if (usedText != null) "남은 데이터 무제한, 사용 $usedText" else "남은 데이터 무제한"
         usedText == null -> "남은 데이터 $number $unit, 전체 $totalText"
         else -> "남은 데이터 $number $unit, 사용 $usedText, 전체 $totalText"
     }
@@ -364,22 +373,25 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
             val center = Offset(size.width / 2, size.height - 14.dp.toPx())
             val topLeft = Offset(center.x - radius, center.y - radius)
             val arcSize = Size(radius * 2, radius * 2)
-            drawArc(Color.White.copy(alpha = 0.22f), 180f, 180f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+            drawArc(onAccent.copy(alpha = 0.22f), 180f, 180f, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             val shown = shownRatio.value
             if (shown > 0.001f) {
-                drawArc(Color.White, 180f, 180f * shown.coerceAtMost(1f), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
+                drawArc(onAccent, 180f, 180f * shown.coerceAtMost(1f), false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Round))
             }
         }
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.ic_data), contentDescription = null, tint = OnAccentSub, modifier = Modifier.size(15.dp))
-                Text("남은 데이터", fontSize = 14.sp, color = OnAccentSub, modifier = Modifier.padding(start = 4.dp))
+                Icon(painterResource(R.drawable.ic_data), contentDescription = null, tint = onAccentSub, modifier = Modifier.size(15.dp))
+                Text("남은 데이터", fontSize = 14.sp, color = onAccentSub, modifier = Modifier.padding(start = 4.dp))
             }
             val total = totalText?.let { "/ $it" }
             // 큰 숫자 줄은 고리 양 끝 사이에 놓인다. 넘치면(100.7 GB / 186.7 GB, 큰 글자 설정) 고리와 겹치므로 줄 전체를 같은 비율로 줄인다.
             // 비율은 다 오른 최종 값으로 한 번만 잰다. 세는 동안 잴 때마다 바뀌면 99 → 100에서 글자 크기가 튄다.
+            // "무제한"은 숫자가 아니라 글자 셋이라 50sp로는 고리 위 "남은 데이터" 줄까지 덮는다. 한 단계 작게 쓴다
+            val numberSize = if (data?.unlimited == true) 36 else 50
             val baseStyle = TextStyle(
-                fontSize = cappedSp(50), lineHeight = cappedSp(56), fontWeight = FontWeight.Black, letterSpacing = (-1.5).sp,
+                fontSize = cappedSp(numberSize), lineHeight = cappedSp(numberSize + 6), fontWeight = FontWeight.Black,
+                letterSpacing = if (numberSize == 50) (-1.5).sp else (-0.5).sp,
                 // 숫자가 올라가는 동안 폭이 흔들리지 않게 고정폭 숫자
                 fontFeatureSettings = "tnum",
             )
@@ -389,23 +401,23 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
             val maxWidthPx = with(LocalDensity.current) { GaugeTextMaxWidth.toPx() }
             val fit = remember(number, unit, total, baseStyle, unitSp, totalSp, maxWidthPx) {
                 val width = measurer.measure(
-                    gaugeNumberText(number, unit, total, unitSp, totalSp), baseStyle, maxLines = 1, softWrap = false,
+                    gaugeNumberText(number, unit, total, unitSp, totalSp, onAccentSub), baseStyle, maxLines = 1, softWrap = false,
                 ).size.width
                 if (width <= maxWidthPx) 1f else maxWidthPx / width
             }
             Text(
-                gaugeNumberText(shownNumber, unit, total, unitSp * fit, totalSp * fit),
+                gaugeNumberText(shownNumber, unit, total, unitSp * fit, totalSp * fit, onAccentSub),
                 style = baseStyle.copy(
                     fontSize = baseStyle.fontSize * fit, lineHeight = baseStyle.lineHeight * fit,
                     letterSpacing = baseStyle.letterSpacing * fit,
                 ),
-                color = OnAccent, maxLines = 1, softWrap = false,
+                color = onAccent, maxLines = 1, softWrap = false,
                 modifier = Modifier.widthIn(max = GaugeTextMaxWidth),
             )
             if (usedText != null) {
                 Text(
                     "사용 $usedText", fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Bold,
-                    color = OnAccentSub, maxLines = 1, modifier = Modifier.padding(top = 6.dp),
+                    color = onAccentSub, maxLines = 1, modifier = Modifier.padding(top = 6.dp),
                 )
             }
         }
@@ -419,12 +431,19 @@ internal fun Gauge(data: Quota?, modifier: Modifier = Modifier) {
 private val GaugeTextMaxWidth = 192.dp
 
 /** 계기판 큰 숫자 줄: "100.7" + " GB"(작게) + " / 186.7 GB"(더 작고 흐리게) */
-private fun gaugeNumberText(number: String, unit: String, total: String?, unitSp: TextUnit, totalSp: TextUnit) =
+private fun gaugeNumberText(
+    number: String,
+    unit: String,
+    total: String?,
+    unitSp: TextUnit,
+    totalSp: TextUnit,
+    totalColor: Color,
+) =
     buildAnnotatedString {
         append(number)
         withStyle(SpanStyle(fontSize = unitSp, letterSpacing = 0.sp)) { append(" $unit") }
         if (total != null) {
-            withStyle(SpanStyle(fontSize = totalSp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = OnAccentSub)) {
+            withStyle(SpanStyle(fontSize = totalSp, fontWeight = FontWeight.Medium, letterSpacing = 0.sp, color = totalColor)) {
                 append(" $total")
             }
         }
@@ -471,7 +490,11 @@ private fun Banner(title: String, body: String, action: String, onAction: () -> 
     }
 }
 
-/** 음성·문자: 도넛(남은 비율) 가운데에 아이콘, 오른쪽에 남은 양과 작은 전체량 */
+/**
+ * 음성·문자: 도넛(남은 비율) 가운데에 아이콘, 오른쪽에 남은 양과 그 아래 한 줄(사용량).
+ * 무제한은 큰 글씨 "무제한" 아래에 "사용 0분", 유한한 요금제는 "사용 0분 · 200분"처럼 한 줄에 담는다.
+ * 카드가 화면 절반 폭이라 두 줄로 나누면 아래 칸이 밀리므로, 한 줄에 다 들어가게 하고 넘칠 때만 말줄임한다.
+ */
 @Composable
 private fun QuotaCard(
     label: String,
@@ -487,8 +510,10 @@ private fun QuotaCard(
     val usedLine = when {
         quota == null -> null
         unlimited && !quota.usedKnown -> "요금제에 포함"
-        unlimited -> "${format(quota.used)}$unit 사용"
-        else -> "${format(quota.used)}$unit 사용 / ${format(quota.total)}$unit"
+        unlimited -> "사용 ${format(quota.used)}$unit"
+        // 쓴 양을 모르면 숫자를 지어내지 않고 전체량만 알린다
+        !quota.usedKnown -> "전체 ${format(quota.total)}$unit"
+        else -> "사용 ${format(quota.used)}$unit · ${format(quota.total)}$unit"
     }
     val spoken = when {
         quota == null -> "남은 $label 정보 없음"
@@ -496,38 +521,99 @@ private fun QuotaCard(
         unlimited -> "남은 $label 무제한, ${format(quota.used)}$unit 사용"
         else -> "남은 $label ${format(quota.remaining)}$unit, 사용 ${format(quota.used)}$unit, 전체 ${format(quota.total)}$unit"
     }
-    Row(
+    Column(
         modifier.clip(RoundedCornerShape(20.dp)).background(colors.segment)
             .clearAndSetSemantics { contentDescription = spoken }
             .padding(horizontal = 16.dp, vertical = 14.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(contentAlignment = Alignment.Center) {
+                Donut(quota?.remainingRatio ?: 0f, size = 56.dp, stroke = 6.dp)
+                Icon(painterResource(icon), contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
+            }
+            Column(Modifier.padding(start = 14.dp)) {
+                // 절반 폭 카드라 폰 글자를 크게 키우면 "남은 음성"이 잘린다. 계기판 큰 숫자처럼 115%까지만 따른다
+                Text("남은 $label", fontSize = cappedSp(13), color = colors.sub, maxLines = 1)
+                if (quota != null) {
+                    Text(
+                        buildAnnotatedString {
+                            if (unlimited) {
+                                append(UsageFormat.UNLIMITED)
+                            } else {
+                                append(format(quota.remaining))
+                                withStyle(SpanStyle(fontSize = cappedSp(14), fontWeight = FontWeight.Bold)) { append(unit) }
+                            }
+                        },
+                        fontSize = cappedSp(22), lineHeight = cappedSp(28), fontWeight = FontWeight.ExtraBold, color = colors.text,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    )
+                } else {
+                    Text("정보 없음", fontSize = cappedSp(15), fontWeight = FontWeight.Bold, color = colors.text)
+                }
+            }
+        }
+        if (usedLine != null) {
+            // 남은 양만 보이면 "얼마나 썼는지"를 알 수 없어서 사용량을 함께 쓴다.
+            // 도넛 옆 좁은 자리에 두면 "사용 0분 · …"처럼 전체량이 잘려서, 이 줄만 카드 폭 전체를 쓴다.
+            // 그래도 넘치면(폰 글자를 크게) 말줄임으로 끝내 "0분 사용 /"처럼 중간에서 끊기지 않게 한다
+            Text(
+                usedLine, fontSize = cappedSp(12), lineHeight = cappedSp(16), color = colors.muted,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+    }
+}
+
+/**
+ * 부가통화(영상통화 등): 왼쪽에 아이콘과 이름, 오른쪽에 남은 분과 그 아래 사용·전체 분.
+ * 음성 카드와 달리 폭이 넓어서 "사용 0분 · 전체 300분"을 한 줄에 다 쓸 수 있다 (남았닷과 같은 모양).
+ */
+@Composable
+private fun SupplementaryVoiceCard(
+    label: String,
+    icon: Int,
+    quota: Quota,
+    format: (Long) -> String,
+    unit: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = KtmyrTheme.colors
+    val unlimited = quota.unlimited
+    val spoken = when {
+        unlimited && !quota.usedKnown -> "$label 무제한"
+        unlimited -> "$label 무제한, 사용 ${format(quota.used)}$unit"
+        else -> "$label 남은 ${format(quota.remaining)}$unit, 사용 ${format(quota.used)}$unit, 전체 ${format(quota.total)}$unit"
+    }
+    Row(
+        modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.segment)
+            .clearAndSetSemantics { contentDescription = spoken }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(contentAlignment = Alignment.Center) {
-            Donut(quota?.remainingRatio ?: 0f, size = 56.dp, stroke = 6.dp)
-            Icon(painterResource(icon), contentDescription = null, tint = colors.accent, modifier = Modifier.size(22.dp))
-        }
-        Column(Modifier.padding(start = 14.dp)) {
-            Text("남은 $label", fontSize = 13.sp, color = colors.sub, maxLines = 1)
-            if (quota != null) {
-                Text(
-                    buildAnnotatedString {
-                        if (unlimited) {
-                            append(UsageFormat.UNLIMITED)
-                        } else {
-                            append(format(quota.remaining))
-                            withStyle(SpanStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)) { append(unit) }
-                        }
-                    },
-                    fontSize = 22.sp, lineHeight = 28.sp, fontWeight = FontWeight.ExtraBold, color = colors.text,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
-                if (usedLine != null) {
-                    // 남은 양만 보이면 "얼마나 썼는지"를 알 수 없어서 사용량을 함께 쓴다
-                    Text(usedLine, fontSize = 12.sp, color = colors.muted, maxLines = 1)
-                }
-            } else {
-                Text("정보 없음", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = colors.text)
-            }
+        Icon(painterResource(icon), contentDescription = null, tint = colors.sub, modifier = Modifier.size(16.dp))
+        Text(
+            label, fontSize = cappedSp(13), fontWeight = FontWeight.SemiBold, color = colors.sub,
+            modifier = Modifier.padding(start = 8.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        Column(horizontalAlignment = Alignment.End) {
+            Text(
+                if (unlimited) UsageFormat.UNLIMITED else "남은 ${format(quota.remaining)}$unit",
+                fontSize = cappedSp(16), lineHeight = cappedSp(21), fontWeight = FontWeight.ExtraBold, color = colors.text,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                when {
+                    unlimited && !quota.usedKnown -> "요금제에 포함"
+                    unlimited -> "사용 ${format(quota.used)}$unit"
+                    !quota.usedKnown -> "전체 ${format(quota.total)}$unit"
+                    else -> "사용 ${format(quota.used)}$unit · 전체 ${format(quota.total)}$unit"
+                },
+                fontSize = cappedSp(12), color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

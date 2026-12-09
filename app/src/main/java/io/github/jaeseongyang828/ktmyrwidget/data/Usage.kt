@@ -67,6 +67,11 @@ data class UsageLine(
     val phoneMasked: String? = null,
     /** 요금제 이름 */
     val planName: String? = null,
+    /**
+     * 통신사(알뜰폰 사업자) 이름, 예: 핀다이렉트·쉐이크모바일·프리티 (v1.1.4).
+     * 사이트가 회선마다 그리는 사업자 로고 이미지의 alt 글자에서 읽는다. 모르면 null
+     */
+    val partnerName: String? = null,
     /** 계정의 대표번호인지 */
     val primary: Boolean = false,
     /** 회선 인증이 끝난 회선인지. N이면 사이트가 이 회선의 정보를 보여 주지 않는다 */
@@ -93,7 +98,7 @@ fun UsedUsage.toSnapshot(line: UsageLine, fetchedAt: Instant, zone: java.time.Zo
     val end = periodEnd?.let { KtmyrParser.parseDate(it) }
     return UsageSnapshot(
         phoneMasked = line.phoneMasked,
-        partnerName = null,
+        partnerName = line.partnerName,
         planName = line.planName,
         periodStart = periodStart,
         periodEnd = periodEnd,

@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import io.github.jaeseongyang828.ktmyrwidget.data.ThemeColor
+import io.github.jaeseongyang828.ktmyrwidget.data.textOnArgb
 import io.github.jaeseongyang828.ktmyrwidget.ui.LocalReduceMotion
 import io.github.jaeseongyang828.ktmyrwidget.ui.reduceMotionEnabled
 
@@ -27,13 +28,20 @@ object KtmyrTheme {
 /** 바탕색과 테마 색을 섞은 옅은 색 (아이콘 받침, 선택된 칸). 테마 색이 바뀌면 같이 바뀐다. */
 private fun tint(base: Color, accent: Color, amount: Float) = lerp(base, accent, amount)
 
-/** 고른 테마 색을 시안의 색 묶음에 끼워 넣는다. 버튼은 어두운 화면에서도 진한 색(흰 글자)을 쓴다. */
-internal fun appColors(darkTheme: Boolean, themeColor: ThemeColor): AppColors {
+/**
+ * 고른 색을 시안의 색 묶음에 끼워 넣는다.
+ *
+ * v1.4.1: [customColorArgb]가 있으면 밝은·어두운 화면 모두 **그 색 그대로**를 강조색·버튼에 쓰고,
+ * 그 색 위에 올라가는 글자([AppColors.onButton])만 휘도에 따라 흰/검정을 고른다(노랑 위의 흰 글자 방지).
+ * 없으면 예전처럼 [themeColor]의 day(밝은 화면) / night(어두운 화면) 색을 쓴다.
+ */
+internal fun appColors(darkTheme: Boolean, themeColor: ThemeColor, customColorArgb: Int? = null): AppColors {
     val base = if (darkTheme) DarkAppColors else LightAppColors
     val day = Color(themeColor.day)
-    val accent = if (darkTheme) Color(themeColor.night) else day
+    val accent = customColorArgb?.let { Color(it) } ?: if (darkTheme) Color(themeColor.night) else day
     return base.copy(
-        button = day,
+        button = customColorArgb?.let { Color(it) } ?: day,
+        onButton = customColorArgb?.let { Color(textOnArgb(it)) } ?: Color.White,
         accent = accent,
         stage = tint(base.bg, accent, if (darkTheme) 0.14f else 0.10f),
     )
@@ -47,14 +55,16 @@ internal fun appColors(darkTheme: Boolean, themeColor: ThemeColor): AppColors {
 @Composable
 fun KtmyrWidgetTheme(
     themeColor: ThemeColor = ThemeColor.DEFAULT,
+    /** 빨주노초파남보+흰·검정에서 고른 색 (v1.4.1). 있으면 [themeColor]보다 먼저 쓴다 */
+    customColorArgb: Int? = null,
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colors = appColors(darkTheme, themeColor)
+    val colors = appColors(darkTheme, themeColor, customColorArgb)
     val scheme = if (darkTheme) darkColorScheme() else lightColorScheme()
     val colorScheme = scheme.copy(
         primary = colors.button,
-        onPrimary = Color.White,
+        onPrimary = colors.onButton,
         background = colors.bg,
         onBackground = colors.text,
         surface = colors.bg,
