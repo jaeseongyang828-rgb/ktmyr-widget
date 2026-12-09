@@ -394,4 +394,65 @@ class WidgetLinesTest {
         assertNull(state.withRefreshedLines(mapOf("010-11**-11**" to refreshed)).lineSnapshot("010-11**-11**")?.partnerName)
         assertEquals("요금제 A", state.widgetLineInfo(7)?.name)
     }
+
+    // ---- v1.4.5: 통신사 이름 영구 기억·직접 적은 위젯 이름 ----
+
+    @Test
+    fun `한 번 확인한 통신사 이름을 knownPartnerNames에 쌓는다`() {
+        val saved = UsageState(lines = lines).withKnownPartnerNamesFrom(lines)
+        assertEquals("핀다이렉트", saved.knownPartnerNames["010-11**-11**"])
+        assertEquals("프리티", saved.knownPartnerNames["010-33**-33**"])
+        // 빈 이름은 쌓지 않는다
+        val blank = UsageState().withKnownPartnerNamesFrom(
+            listOf(UsageLine(seq = "9", phoneMasked = "010-99**-99**", partnerName = " ")),
+        )
+        assertTrue(blank.knownPartnerNames.isEmpty())
+        // 새 이름이 오면 그 이름으로 갱신한다 (통신사를 바꿨을 수 있으므로)
+        val renamed = saved.withKnownPartnerNames(mapOf("010 - 11** - 11**" to "KT M&S"))
+        assertEquals("KT M&S", renamed.knownPartnerNames["010-11**-11**"])
+    }
+
+    @Test
+    fun `이후 응답에 통신사가 비어 와도 쌓아 둔 이름을 위젯 제목으로 쓴다`() {
+        // 회선 목록에도 스냅숏에도 이름이 없고, 한 번 알아낸 이름만 knownPartnerNames에 남아 있는 상태
+        val state = UsageState(
+            status = SyncStatus.OK,
+            lines = listOf(UsageLine(seq = "2", phoneMasked = "010-22**-22**", planName = "요금제 B")),
+            knownPartnerNames = mapOf("010-22**-22**" to "PINDIRECT"),
+            widgetLines = mapOf(7 to "010-22**-22**"),
+        )
+        assertEquals("PINDIRECT", state.knownPartnerName("010-22**-22**"))
+        assertEquals("PINDIRECT", state.widgetLineInfo(7)?.name)
+
+        // 이번 응답에는 사업자 로고가 없어 이름이 비어 왔다
+        val refreshed = snapshot("010-22**-22**", partner = null, plan = "L.POINT 스마트", used = 5_000)
+        val updated = state.withRefreshedLines(mapOf("010-22**-22**" to refreshed))
+
+        // 값은 새로 받은 것을 쓰고 이름은 쌓아 둔 값으로 채운다
+        assertEquals(5_000L, updated.lineSnapshot("010-22**-22**")?.data?.used)
+        assertEquals("PINDIRECT", updated.lineSnapshot("010-22**-22**")?.partnerName)
+        assertEquals("PINDIRECT", updated.widgetLineInfo(7)?.name)
+        assertEquals("PINDIRECT", updated.knownPartnerNames["010-22**-22**"])
+    }
+
+    @Test
+    fun `위젯에 직접 적은 이름이 자동으로 알아낸 이름보다 먼저다`() {
+        val state = UsageState(
+            status = SyncStatus.OK,
+            lines = lines,
+            lineSnapshots = mapOf("010-22**-22**" to snapshot("010-22**-22**", "쉐이크모바일")),
+            knownPartnerNames = mapOf("010-22**-22**" to "쉐이크모바일"),
+            widgetLines = mapOf(7 to "010-22**-22**"),
+            widgetCustomNames = mapOf(7 to "내 회선"),
+        )
+        assertEquals("내 회선", state.widgetCustomName(7))
+        // 위젯 이름은 직접 적은 이름 → 통신사 → 요금제 → 번호 순서다
+        assertEquals("내 회선", state.widgetLineInfo(7)?.name)
+        assertEquals("내 회선", state.lineName("010-22**-22**", 7))
+        // 직접 적지 않은 위젯은 자동으로 알아낸 이름을 그대로 쓴다
+        assertEquals("쉐이크모바일", state.lineName("010-22**-22**", 8))
+        assertNull(state.widgetCustomName(8))
+        // 공백만 적은 이름은 없는 것으로 본다
+        assertNull(UsageState(widgetCustomNames = mapOf(7 to "   ")).widgetCustomName(7))
+    }
 }

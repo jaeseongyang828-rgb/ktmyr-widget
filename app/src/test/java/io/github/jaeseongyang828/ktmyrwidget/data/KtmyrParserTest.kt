@@ -260,6 +260,53 @@ class KtmyrParserTest {
     }
 
     @Test
+    fun `괄호·앰퍼샌드·가운뎃점·하이픈이 들어간 사업자 이름도 읽는다`() {
+        // v1.4.5: (주)·&··가 들어간 이름을 문장부호로 보고 버리던 문제
+        val html = """
+            <div onclick="changeCircuit('1', 'Y')"><button class="phoneLine"><img alt="(주)스테이지파이브" src="/a.png"><strong class="phone">010-00**-*000</strong></button></div>
+            <div onclick="changeCircuit('2', 'Y')"><button class="phoneLine"><img alt="KT M&amp;S" src="/b.png"><strong class="phone">010-11**-*111</strong></button></div>
+            <div onclick="changeCircuit('3', 'Y')"><button class="phoneLine"><img alt="SK텔링크-세븐모바일" src="/c.png"><strong class="phone">010-22**-*222</strong></button></div>
+        """.trimIndent()
+
+        assertEquals(
+            listOf("(주)스테이지파이브", "KT M&S", "SK텔링크-세븐모바일"),
+            KtmyrParser.parseLines(html).map { it.line.partnerName },
+        )
+    }
+
+    @Test
+    fun `영문만 있는 사업자 이름도 읽는다`() {
+        val html = """
+            <div onclick="changeCircuit('1', 'Y')"><button class="phoneLine"><img alt="PINDIRECT" src="/a.png"><strong class="phone">010-00**-*000</strong></button></div>
+            <div onclick="changeCircuit('2', 'Y')"><button class="phoneLine"><img alt="PinDirect" src="/b.png"><strong class="phone">010-11**-*111</strong></button></div>
+        """.trimIndent()
+
+        assertEquals(listOf("PINDIRECT", "PinDirect"), KtmyrParser.parseLines(html).map { it.line.partnerName })
+        // 지금 회선 카드에서도 같은 이름을 읽는다
+        assertEquals(
+            "PINDIRECT",
+            KtmyrParser.parseCurrentPartnerName(
+                """<span class="my-menu-plan-info"><img class="my-menu-plan-logo" src="/x.png" alt="PINDIRECT"></span>""",
+            ),
+        )
+    }
+
+    @Test
+    fun `완화한 규칙에서도 파일 이름과 전화번호와 화면 요소 이름은 뺀다`() {
+        assertNull(
+            KtmyrParser.parseCurrentPartnerName(
+                """<img alt="Pindirect_new.png"><img alt="banner_event.jpg"><img alt="010-23**-*933"><img alt="010-1234-5678">""",
+            ),
+        )
+        assertNull(
+            KtmyrParser.parseCurrentPartnerName(
+                """<img alt="close-btn"><img alt="new_logo"><img alt="btn-more"><img alt="30GB">""",
+            ),
+        )
+        assertNull(KtmyrParser.parseCurrentPartnerName("""<img alt="마이알뜰폰"><img alt="대표번호"><img alt="로고">"""))
+    }
+
+    @Test
     fun `헤더 줄에 회선 구분값이 다 있어도 본문 회선 버튼에서 통신사 이름을 찾는다`() {
         // parseLines는 헤더 줄에 seq가 다 있으면 본문을 읽지 않지만, 통신사 이름만 찾을 때는 본문까지 본다 (v1.1.4)
         val html = """

@@ -85,6 +85,17 @@ data class UsageState(
      * ([widgetAccent])
      */
     val widgetCustomColors: Map<Int, Int> = emptyMap(),
+    /**
+     * 지금까지 한 번이라도 확인한 통신사 이름 (v1.4.5). 키는 마스킹 번호를 공백 없이 정리한 값([normalizePhoneMasked]).
+     * 사이트 응답에 사업자 로고가 없어 이름이 비어 오더라도 위젯 제목은 이 값을 계속 기억해 쓴다.
+     * 회선 목록에서 사라진 회선은 정리하지 않고, 로그아웃할 때만 비운다 (위젯이 보여 주던 이름을 잃지 않게)
+     */
+    val knownPartnerNames: Map<String, String> = emptyMap(),
+    /**
+     * 위젯(appWidgetId)마다 사용자가 직접 적은 표시 이름 (v1.4.5). 값이 있으면 자동으로 알아낸 통신사 이름보다
+     * 우선해 위젯 왼쪽 위에 그 이름을 쓴다. 위젯을 지우거나 로그아웃하면 함께 지운다
+     */
+    val widgetCustomNames: Map<Int, String> = emptyMap(),
 ) {
     /** 지금 사용량을 보여 주는 회선 (고른 회선이 없으면 첫 번째) */
     val activeLine: UsageLine? get() = pickLine(lines.map { LineItem(it, false) }, selectedSeq)?.line

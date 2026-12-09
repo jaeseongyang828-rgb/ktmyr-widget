@@ -73,6 +73,7 @@ import io.github.jaeseongyang828.ktmyrwidget.data.pinnedPhone
 import io.github.jaeseongyang828.ktmyrwidget.data.sampleSnapshot
 import io.github.jaeseongyang828.ktmyrwidget.data.snapshotForWidget
 import io.github.jaeseongyang828.ktmyrwidget.data.widgetAccent
+import io.github.jaeseongyang828.ktmyrwidget.data.widgetCustomName
 import io.github.jaeseongyang828.ktmyrwidget.data.widgetLineInfo
 import java.time.Instant
 import java.time.ZoneId
@@ -214,7 +215,9 @@ private fun UsageWidgetContent(state: UsageState?, appWidgetId: Int? = null) {
             else -> {
                 val status = statusOf(snapshot, state, appWidgetId)
                 // 지정된 회선이 있는 위젯은 첫 줄에 그 회선 이름을 보여 준다 (위젯이 둘일 때 어느 회선인지 구분된다)
-                val lineName = if (lineInfo != null) snapshot.partnerName ?: lineInfo.name else null
+                // 사용자가 직접 적은 이름이 있으면 자동으로 알아낸 통신사보다 먼저 쓴다 (v1.4.5)
+                val customName = state.widgetCustomName(appWidgetId)
+                val lineName = customName ?: if (lineInfo != null) snapshot.partnerName ?: lineInfo.name else null
                 // 통신사 이름 옆(또는 아래)에 함께 보여 줄 회선 번호 (v1.3.2). 2×1은 좁아서 뒷자리만 쓴다
                 val linePhone = snapshot.phoneMasked?.takeIf { it.isNotBlank() } ?: lineInfo?.detail
                 when (layout) {

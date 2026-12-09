@@ -73,17 +73,46 @@ fun UsageState.showingLine(phone: String?): UsageState? {
 }
 
 /**
- * 이 회선의 통신사(알뜰폰 사업자) 이름을 지금까지 알아 둔 값에서 찾는다 (v1.3.2).
- * 회선별 스냅숏 → 회선 목록 → 앱에서 보는 스냅숏 순서로 본다.
+ * 이 회선의 통신사(알뜰폰 사업자) 이름을 지금까지 알아 둔 값에서 찾는다 (v1.3.2, v1.4.5).
+ * 한 번이라도 확인해 [UsageState.knownPartnerNames]에 쌓아 둔 이름 → 회선별 스냅숏 → 회선 목록 →
+ * 앱에서 보는 스냅숏 순서로 본다. 사이트가 이번 응답에서 이름을 주지 않아도 마지막으로 안 이름을 쓴다.
  */
 fun UsageState.knownPartnerName(phone: String?): String? {
     val key = normalizePhoneMasked(phone) ?: return null
     return listOfNotNull(
+        knownPartnerNames.entries.firstOrNull { normalizePhoneMasked(it.key) == key }?.value,
         lineSnapshot(key)?.partnerName,
         lines.firstOrNull { normalizePhoneMasked(it.phoneMasked) == key }?.partnerName,
         snapshot?.takeIf { normalizePhoneMasked(it.phoneMasked) == key }?.partnerName,
     ).firstOrNull { it.isNotBlank() }
 }
+
+/** 이 위젯에 사용자가 직접 적어 둔 표시 이름. 없거나 비어 있으면 null (v1.4.5) */
+fun UsageState.widgetCustomName(appWidgetId: Int?): String? =
+    appWidgetId?.let { widgetCustomNames[it] }?.trim()?.takeIf { it.isNotBlank() }
+
+/**
+ * 확인된 통신사 이름을 [UsageState.knownPartnerNames]에 쌓는다 (v1.4.5).
+ * 번호가 없거나 이름이 빈 값은 무시하고, 이미 안 이름도 이번 값으로 갱신한다(통신사를 바꿨을 수 있으므로).
+ */
+fun UsageState.withKnownPartnerNames(names: Map<String, String?>): UsageState {
+    val added = names.mapNotNull { (phone, name) ->
+        val key = normalizePhoneMasked(phone) ?: return@mapNotNull null
+        val value = name?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        key to value
+    }.toMap()
+    if (added.isEmpty()) return this
+    return copy(knownPartnerNames = knownPartnerNames + added)
+}
+
+/** 회선 목록과 이번에 받은 사용량들에 들어 있는 통신사 이름을 모두 [knownPartnerNames]에 쌓는다 (v1.4.5) */
+fun UsageState.withKnownPartnerNamesFrom(
+    lines: List<UsageLine>,
+    snapshots: List<UsageSnapshot> = emptyList(),
+): UsageState = withKnownPartnerNames(
+    lines.mapNotNull { line -> line.phoneMasked?.let { it to line.partnerName } }.toMap() +
+        snapshots.mapNotNull { snapshot -> snapshot.phoneMasked?.let { it to snapshot.partnerName } }.toMap(),
+)
 
 /**
  * 새로 받은 사용량의 통신사 이름이 비어 있으면 이전에 알고 있던 이름을 그대로 쓴다 (v1.3.2).
@@ -107,14 +136,20 @@ fun List<UsageLine>.keepingPartnerNames(previous: List<UsageLine>): List<UsageLi
     line.copy(partnerName = name)
 }
 
-/** 위젯 왼쪽 위에 쓸 회선 이름: 통신사 → 요금제 → 번호 순서 */
-fun UsageState.lineName(phone: String?): String? {
+/**
+ * 위젯 왼쪽 위에 쓸 회선 이름 (v1.4.5에서 순서 보완).
+ * 사용자가 직접 적은 이름 → 회선별 스냅숏의 통신사 → 회선 목록의 통신사 → 한 번이라도 확인한 통신사 →
+ * 요금제 → 번호 순서다. 사이트 응답에 통신사가 비어 와도 마지막으로 안 이름을 계속 쓴다.
+ */
+fun UsageState.lineName(phone: String?, appWidgetId: Int? = null): String? {
     val key = normalizePhoneMasked(phone) ?: return null
     val snapshot = lineSnapshot(key)
     val line = lines.firstOrNull { normalizePhoneMasked(it.phoneMasked) == key }
     return listOfNotNull(
+        widgetCustomName(appWidgetId),
         snapshot?.partnerName,
         line?.partnerName,
+        knownPartnerName(key),
         snapshot?.planName,
         line?.planName,
         snapshot?.phoneMasked ?: line?.phoneMasked ?: key,
@@ -126,7 +161,7 @@ data class WidgetLineInfo(val name: String, val detail: String?)
 
 fun UsageState.widgetLineInfo(appWidgetId: Int?): WidgetLineInfo? {
     val pinned = pinnedPhone(appWidgetId) ?: return null
-    val name = lineName(pinned) ?: pinned
+    val name = lineName(pinned, appWidgetId) ?: pinned
     val snapshot = lineSnapshot(pinned) ?: snapshot?.takeIf { normalizePhoneMasked(it.phoneMasked) == pinned }
     val line = lines.firstOrNull { normalizePhoneMasked(it.phoneMasked) == pinned }
     val phone = snapshot?.phoneMasked ?: line?.phoneMasked ?: pinned
@@ -186,7 +221,9 @@ fun UsageState.withRefreshedLines(refreshed: Map<String, UsageSnapshot>): UsageS
         key to snapshot.keepingPartnerName(knownPartnerName(key))
     }.toMap()
     if (values.isEmpty()) return this
-    val updated = copy(lineSnapshots = lineSnapshots + values)
+    // 이번에 확인된 이름은 따로 쌓아 둔다 (v1.4.5): 다음 응답이 이름을 주지 않아도 위젯 제목이 바뀌지 않는다
+    val updated = withKnownPartnerNamesFrom(emptyList(), values.values.toList())
+        .copy(lineSnapshots = lineSnapshots + values)
     val shown = displayedPhone()
     return if (shown != null && values.containsKey(shown)) {
         updated.copy(snapshot = values.getValue(shown), status = SyncStatus.OK, errorMessage = null)

@@ -14,7 +14,8 @@ import kotlinx.coroutines.launch
 
 /**
  * 위젯 수신기 공통: 위젯이 홈 화면에서 지워지면 그 위젯에 지정해 둔 회선과
- * ↻ 로 함께 새로고침할 회선 목록, 이 위젯만의 색·배경 불투명도도 같이 지운다 (v1.2.0, v1.3.0, v1.4.0, v1.4.1).
+ * ↻ 로 함께 새로고침할 회선 목록, 이 위젯만의 색·배경 불투명도, 직접 적은 표시 이름도 같이 지운다
+ * (v1.2.0, v1.3.0, v1.4.0, v1.4.1, v1.4.5).
  * 남겨 두면 나중에 시스템이 같은 appWidgetId를 새 위젯에 다시 줄 때 엉뚱한 회선·색이 보일 수 있다.
  */
 abstract class LineAwareWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -35,6 +36,7 @@ abstract class LineAwareWidgetReceiver : GlanceAppWidgetReceiver() {
                         widgetColors = state.widgetColors.filterKeys { it !in removed },
                         widgetOpacities = state.widgetOpacities.filterKeys { it !in removed },
                         widgetCustomColors = state.widgetCustomColors.filterKeys { it !in removed },
+                        widgetCustomNames = state.widgetCustomNames.filterKeys { it !in removed },
                     )
                 }
             }.onFailure { Log.w("KtmyrWidget", "widget line cleanup failed", it) }

@@ -50,8 +50,8 @@ class WidgetConfigScreenshotTest : ScreenshotTest() {
                 state = state,
                 appWidgetId = 5,
                 appSettings = AppSettings(themeColor = ThemeColor.BLUE, customColorArgb = Rainbow.argbAt(60)),
-                onSave = { _, _, _, _, _ -> },
-                onOpenApp = { _, _, _ -> },
+                onSave = { _, _, _, _, _, _ -> },
+                onOpenApp = { _, _, _, _ -> },
             )
         }
         shot("widget_config_appearance")
@@ -71,8 +71,8 @@ class WidgetConfigScreenshotTest : ScreenshotTest() {
                 state = state,
                 appWidgetId = 5,
                 appSettings = AppSettings(themeColor = ThemeColor.BLUE),
-                onSave = { _, _, _, _, _ -> },
-                onOpenApp = { _, _, _ -> },
+                onSave = { _, _, _, _, _, _ -> },
+                onOpenApp = { _, _, _, _ -> },
             )
         }
         shot("widget_config_follow_app")

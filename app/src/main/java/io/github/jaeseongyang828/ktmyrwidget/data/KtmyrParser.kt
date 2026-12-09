@@ -548,24 +548,32 @@ object KtmyrParser {
      * 대표번호 같은 화면 표시를 걸러 낸다.
      *
      * v1.1.5: 브랜드 표기가 `KT M모바일`·`U+유모바일`·`SK 7모바일`처럼 공백·`+`·영문·숫자가 섞이는
-     * 알뜰폰 사업자가 있어, 한글 이름만 받던 규칙을 완화했다. 다만 번호(`010-23**-*933`)·파일 경로·
-     * 배너 문구가 이름으로 새지 않도록, 한글이 있고 이름에 쓸 수 있는 글자(한글·영문·숫자·공백·`+`)만
-     * 있는 짧은 글자만 받는다.
+     * 알뜰폰 사업자가 있어, 한글 이름만 받던 규칙을 완화했다.
+     *
+     * v1.4.5: `(주)`, `&`, `·`, `-`, `_`가 들어간 이름(`KT M&S`, `(주)스테이지파이브`)과 영문만 있는
+     * 이름(`PINDIRECT`)도 사업자 이름으로 읽는다. 대신 파일 이름(`Pindirect_new.png`), 전화번호
+     * (`010-23**-*933`), 배너·로고 문구는 계속 뺀다.
      */
     private fun partnerNameOfAlt(alt: String?): String? {
         val text = decode(alt) ?: return null
         // 공백은 이름 안에 있을 수 있어 세지 않고, 숫자는 이어지는 번호만 거른다
-        val compact = text.replace(" ", "")
-        if (compact.length !in 2..20) return null
-        // 사업자 이름에는 한글이 들어간다 ("fail", "Pindirect_new.png", "010-23**-*933" 제외)
-        if (compact.none { it in '가'..'힣' }) return null
-        // 한글·영문·숫자·`+`만 이름 글자로 본다 (문장부호·경로·괄호가 있으면 로고가 아니다)
-        if (compact.any { !(it in '가'..'힣' || it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it == '+') }) {
-            return null
-        }
+        val compact = text.filterNot { it.isWhitespace() }
+        if (compact.length !in 2..24) return null
+        // 파일 이름·경로는 사업자 이름이 아니다 (Pindirect_new.png, /web/logo/shake.jpg)
+        if (compact.any { it == '.' || it == '/' || it == '\\' }) return null
+        // 마스킹된 번호(010-23**-*933)는 사업자 이름이 아니다
+        if (compact.contains('*')) return null
+        // 한글·영문이 하나도 없으면(숫자·기호만) 이름이 아니다 (전화번호 010-1234-5678 등)
+        if (compact.none { it.isLetter() }) return null
+        // 한글·영문·숫자와 이름에 쓸 수 있는 기호(`+`·`&`·`·`·`-`·`_`·괄호)만 이름 글자로 본다 (경로·문장부호 제외)
+        if (compact.any { !(it.isLetter() || it in '0'..'9' || it in "+&\u00b7-_()") }) return null
+        // 영문만 있는 이름은 브랜드 표기(PINDIRECT, KT M&S)다. 화면 요소의 id·class(close-btn, new_logo)는
+        // 대문자가 없어 여기서 걸린다
+        if (compact.none { it in '가'..'힣' } && compact.none { it in 'A'..'Z' }) return null
         // "30GB", "2026"처럼 숫자가 이어지면 사업자 이름이 아니다 ("SK 7모바일"의 한 자리 숫자는 통과)
         if (Regex("""\d{2,}""").containsMatchIn(compact)) return null
         if (nonPartnerAlt.containsMatchIn(compact)) return null
+        if (nonPartnerAltEn.containsMatchIn(compact)) return null
         return text
     }
 
@@ -573,6 +581,15 @@ object KtmyrParser {
     private val nonPartnerAlt = Regex(
         "대표번호|로고|이미지|배너|아이콘|마이알뜰폰|알뜰폰|회선|요금제|사용량|안내|알림|공지|이벤트|혜택|성공|실패|오류|확인|닫기|열기|더보기|메뉴|검색|로딩|점검|" +
             "logo|image|banner|icon|fail|error|loading",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * 영문만 있는 화면 요소 문구 (v1.4.5). 이름 안의 글자와 섞이지 않게 단어 경계로 본다
+     * ("Pindirect"의 "irect" 같은 부분이 걸리지 않게).
+     */
+    private val nonPartnerAltEn = Regex(
+        """(?<![A-Za-z0-9])(new|img|btn|button|default|photo|arrow|close|open|search|menu|check|edit|delete|plus|minus|next|prev)(?![A-Za-z0-9])""",
         RegexOption.IGNORE_CASE,
     )
 

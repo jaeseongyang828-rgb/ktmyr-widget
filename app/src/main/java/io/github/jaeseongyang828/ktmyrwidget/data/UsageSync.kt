@@ -263,8 +263,11 @@ class UsageSync(
                     // v1.3.2: 이번 응답에 통신사 이름(사업자 로고 alt)이 비어 있으면, 지금까지 알고 있던
                     // 이름을 지우지 않는다. 지우면 위젯 제목이 통신사에서 요금제 이름으로 바뀐다
                     val lines = fetch.lines.keepingPartnerNames(state.lines)
+                    // v1.4.5: 사이트가 이번 응답에서 통신사 이름을 주지 않아도 마지막으로 안 이름을 그대로 쓴다
+                    val mainSnapshot = fetch.snapshot.keepingPartnerName(state.knownPartnerName(fetch.snapshot.phoneMasked))
+                    val mainKey = normalizePhoneMasked(mainSnapshot.phoneMasked)
                     state.copy(
-                        snapshot = fetch.snapshot.keepingPartnerName(state.knownPartnerName(fetch.snapshot.phoneMasked)),
+                        snapshot = mainSnapshot,
                         // 회선 목록과 지금 보고 있는 회선도 함께 저장한다 (다음 조회와 화면의 회선 선택에 쓴다)
                         lines = lines,
                         // 회선 구분값을 이번에 알아내지 못했으면(회선 목록을 못 찾은 조회) 이전에 고른 회선을 지우지 않는다.
@@ -273,11 +276,16 @@ class UsageSync(
                         // v1.4.2: 이번 응답의 대표회선을 기억해 둔다. 다음 조회에서 이 값과 달라지면 대표회선이 바뀐 것이다
                         // (따라가지 못한 경우에도 이번 응답의 값을 남겨, 같은 전환을 매번 다시 시도하지 않는다)
                         lastPrimaryKey = nextPrimaryKey(state.lastPrimaryKey, lines),
-                        lineSnapshots = state.lineSnapshots.filterKeys { normalizePhoneMasked(it) in keep },
+                        // v1.4.5: 앱에서 보는 회선의 값도 lineSnapshots에 남긴다. 그래야 그 회선을 보여 주는 위젯과
+                        // 통신사 이름 기억이 같은 곳에서 유지되고, 다른 회선을 보다 돌아와도 이름이 비지 않는다
+                        lineSnapshots = state.lineSnapshots
+                            .filterKeys { normalizePhoneMasked(it) in keep }
+                            .let { kept -> if (mainKey != null && mainKey in keep) kept + (mainKey to mainSnapshot) else kept },
                         status = SyncStatus.OK,
                         errorMessage = null,
                         refreshingSince = RefreshPolicy.clearRefreshing(state.refreshingSince, startedRefreshing),
-                    )
+                    // v1.4.5: 이번에 확인된 통신사 이름을 knownPartnerNames에 쌓는다
+                    ).withKnownPartnerNamesFrom(lines, listOf(mainSnapshot))
                 }
                 // v1.2.0: 홈 화면의 위젯마다 지정한 다른 회선들도 이어서 받아 회선별로 남긴다.
                 // snapshot과 selectedSeq는 방금 저장한, 사용자가 앱에서 고른 회선 값 그대로 둔다.
@@ -451,6 +459,8 @@ class UsageSync(
                     snapshot.keepingPartnerName(nameFor(key))
                 },
                 snapshot = current.snapshot?.let { it.keepingPartnerName(nameFor(it.phoneMasked)) },
+                // v1.4.5: 찾은 이름을 쌓아 둔다. 다음 응답이 이름을 주지 않아도 이 이름을 계속 쓴다
+                knownPartnerNames = current.knownPartnerNames + looked,
             )
         }
         refreshLog.append("partner names +${looked.size}")

@@ -137,18 +137,19 @@ class WidgetConfigActivity : ComponentActivity() {
                 val scope = rememberCoroutineScope()
                 // 색: followApp이면 이 위젯의 색을 지우고 앱 색을 따르고, colorArgb가 있으면 그 색을 이 위젯 색으로 저장한다.
                 // 둘 다 아니면(예전 12색 그대로) 저장된 색을 건드리지 않는다
-                val save: (String?, Set<String>, Int?, Boolean, Int) -> Unit = { phone, refreshPhones, colorArgb, followApp, opacity ->
+                // customName은 위젯 왼쪽 위에 늘 보여 줄 이름이다. 비어 있으면 저장된 이름을 지워 자동 인식을 따른다 (v1.4.5)
+                val save: (String?, Set<String>, Int?, Boolean, Int, String?) -> Unit = { phone, refreshPhones, colorArgb, followApp, opacity, customName ->
                     scope.launch {
-                        applySelection(container, appWidgetId, phone, refreshPhones, colorArgb, followApp, opacity)
+                        applySelection(container, appWidgetId, phone, refreshPhones, colorArgb, followApp, opacity, customName)
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
                     }
                 }
-                val openApp: (Int?, Boolean, Int) -> Unit = { colorArgb, followApp, opacity ->
+                val openApp: (Int?, Boolean, Int, String?) -> Unit = { colorArgb, followApp, opacity, customName ->
                     scope.launch {
                         // 앱을 열어 로그인하게 하더라도 위젯은 기본값(앱 선택 따라가기)으로 남겨 둔다.
-                        // 다만 이 화면에서 고른 색·불투명도는 그대로 저장한다
-                        applySelection(container, appWidgetId, null, emptySet(), colorArgb, followApp, opacity)
+                        // 다만 이 화면에서 고른 색·불투명도·이름은 그대로 저장한다
+                        applySelection(container, appWidgetId, null, emptySet(), colorArgb, followApp, opacity, customName)
                         startActivity(Intent(this@WidgetConfigActivity, MainActivity::class.java))
                         setResult(RESULT_OK, Intent().putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId))
                         finish()
@@ -170,11 +171,12 @@ class WidgetConfigActivity : ComponentActivity() {
     }
 
     /**
-     * 고른 회선·↻ 로 함께 새로고침할 회선과, 이 위젯만의 색·배경 불투명도를 저장하고 위젯을 다시 그린다.
+     * 고른 회선·↻ 로 함께 새로고침할 회선과, 이 위젯만의 색·배경 불투명도, 직접 적은 표시 이름을 저장하고 위젯을 다시 그린다.
      * 번호가 null이면 "앱에서 고른 회선 따라가기".
      * [followApp]이면 이 위젯의 색(직접 고른 ARGB와 예전 12색)을 지워 앱 색을 따르고,
      * [customColorArgb]가 있으면 그 색을 이 위젯의 색으로 저장한다(예전 12색은 지운다).
      * 불투명도 100은 기본값이라 저장하지 않는다(지우면 그리는 쪽이 100으로 본다).
+     * [customName]이 비어 있으면 저장된 표시 이름을 지워 자동으로 알아낸 통신사 이름을 쓴다 (v1.4.5).
      */
     private suspend fun applySelection(
         container: AppContainer,
@@ -184,10 +186,12 @@ class WidgetConfigActivity : ComponentActivity() {
         customColorArgb: Int?,
         followApp: Boolean,
         opacity: Int,
+        customName: String? = null,
     ) {
         val normalized = normalizePhoneMasked(phone)
         val refresh = refreshPhones.mapNotNull(::normalizePhoneMasked).toSet()
         val opacityValue = opacity.coerceIn(0, 100)
+        val widgetName = customName?.trim()?.takeIf { it.isNotEmpty() }
         var needsRefresh = false
         container.usageStore.update { state ->
             val widgetLines = state.widgetLines.toMutableMap()
@@ -195,6 +199,9 @@ class WidgetConfigActivity : ComponentActivity() {
             val widgetColors = state.widgetColors.toMutableMap()
             val widgetCustomColors = state.widgetCustomColors.toMutableMap()
             val widgetOpacities = state.widgetOpacities.toMutableMap()
+            val widgetCustomNames = state.widgetCustomNames.toMutableMap()
+            // 직접 적은 이름은 회선을 고르지 않아도 저장한다 (v1.4.5)
+            if (widgetName == null) widgetCustomNames.remove(appWidgetId) else widgetCustomNames[appWidgetId] = widgetName
             if (normalized == null) {
                 widgetLines.remove(appWidgetId)
                 refreshLines.remove(appWidgetId)
@@ -229,6 +236,7 @@ class WidgetConfigActivity : ComponentActivity() {
                 widgetColors = widgetColors,
                 widgetCustomColors = widgetCustomColors,
                 widgetOpacities = widgetOpacities,
+                widgetCustomNames = widgetCustomNames,
             )
         }
         if (needsRefresh) RefreshWorker.enqueueNow(this)
@@ -260,8 +268,8 @@ internal fun WidgetConfigScreen(
     appWidgetId: Int,
     /** 앱 설정 (앱이 지금 쓰는 색을 알려 주고, "앱 테마 따라가기"의 기본값이 된다) */
     appSettings: AppSettings,
-    onSave: (String?, Set<String>, Int?, Boolean, Int) -> Unit,
-    onOpenApp: (Int?, Boolean, Int) -> Unit,
+    onSave: (String?, Set<String>, Int?, Boolean, Int, String?) -> Unit,
+    onOpenApp: (Int?, Boolean, Int, String?) -> Unit,
     /** 회선 순서를 끌어 바꿨을 때 (위에서부터의 회선 키). v1.4.3 */
     onReorder: (List<String>) -> Unit = {},
 ) {
@@ -277,6 +285,8 @@ internal fun WidgetConfigScreen(
     var pickedArgb by rememberSaveable { mutableIntStateOf(0) }
     var opacity by rememberSaveable { mutableStateOf(100f) }
     var opacityText by rememberSaveable { mutableStateOf("100") }
+    // 위젯 왼쪽 위에 늘 보여 줄 이름 (v1.4.5). 비어 있으면 자동으로 알아낸 통신사 이름을 쓴다
+    var customName by rememberSaveable { mutableStateOf("") }
     var initialized by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state) {
         if (!initialized && state != null) {
@@ -299,6 +309,8 @@ internal fun WidgetConfigScreen(
             val savedOpacity = state.opacityForWidget(appWidgetId)
             opacity = savedOpacity.toFloat()
             opacityText = savedOpacity.toString()
+            // 이 위젯에 직접 적어 둔 표시 이름 (v1.4.5)
+            customName = state.widgetCustomNames[appWidgetId].orEmpty()
             initialized = true
         }
     }
@@ -387,6 +399,8 @@ internal fun WidgetConfigScreen(
                             }
                         }
                     }
+                    // 위젯 왼쪽 위 이름을 직접 적는다 (v1.4.5). 회선을 고르지 않아도(로그인 전에도) 적을 수 있다
+                    CustomNameSection(name = customName, onNameChange = { input -> customName = input.take(20) })
                     // 색·불투명도는 회선을 고르지 않아도(로그인 전에도) 바꿀 수 있다 (v1.4.0)
                     AppearanceSection(
                         shownArgb = shownArgb,
@@ -405,13 +419,13 @@ internal fun WidgetConfigScreen(
             Column(Modifier.widthIn(max = MaxContentWidth).fillMaxWidth()) {
                 if (state != null && lines.isEmpty()) {
                     // 로그인 전: 위젯 배치를 막지 않으면서 앱에서 로그인하도록 안내한다
-                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(null, emptySet(), argbToSave, followApp, opacityValue) })
+                    WideButton("앱에서 고른 회선 따라가기", primary = true, onClick = { onSave(null, emptySet(), argbToSave, followApp, opacityValue, customName) })
                     Spacer(Modifier.height(8.dp))
-                    WideButton("앱 열기", primary = false, onClick = { onOpenApp(argbToSave, followApp, opacityValue) })
+                    WideButton("앱 열기", primary = false, onClick = { onOpenApp(argbToSave, followApp, opacityValue, customName) })
                 } else {
                     WideButton(
                         "저장", primary = true, enabled = state != null,
-                        onClick = { onSave(chosen, refreshChosen.toSet(), argbToSave, followApp, opacityValue) },
+                        onClick = { onSave(chosen, refreshChosen.toSet(), argbToSave, followApp, opacityValue, customName) },
                     )
                 }
                 Text(
@@ -550,6 +564,31 @@ private fun CheckRow(title: String, detail: String, checked: Boolean, onToggle: 
             )
             Text(detail, fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+    }
+}
+
+/**
+ * 위젯 왼쪽 위에 늘 보여 줄 이름을 직접 적는 칸 (v1.4.5).
+ * 사이트가 통신사 이름(사업자 로고 alt)을 주지 않아 위젯 제목이 요금제 이름으로 보이는 경우의 보험이다.
+ * 비워 두면 지금까지처럼 자동으로 알아낸 이름을 쓰고, 적으면 새로고침해도 이 이름을 가장 먼저 쓴다.
+ */
+@Composable
+private fun CustomNameSection(name: String, onNameChange: (String) -> Unit) {
+    val colors = KtmyrTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        SectionLabel("위젯 표시 이름 (선택)")
+        Text(
+            "비워 두면 사이트에서 알아낸 통신사 이름을 써요. 직접 적으면 새로고침해도 늘 이 이름으로 보여 줘요 (예: 핀다이렉트)",
+            fontSize = 12.sp, lineHeight = 17.sp, color = colors.muted,
+            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+        )
+        OutlinedTextField(
+            value = name,
+            onValueChange = onNameChange,
+            singleLine = true,
+            placeholder = { Text("예: 핀다이렉트", fontSize = 14.sp) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        )
     }
 }
 
